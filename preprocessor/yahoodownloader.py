@@ -4,7 +4,10 @@ Yahoo Finance API
 import os
 import pandas as pd
 import yfinance as yf
-
+import sys
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import config
+import tushare as ts
 
 class YahooDownloader:
     """Provides methods for retrieving daily stock data from
@@ -32,6 +35,8 @@ class YahooDownloader:
         self.start_date = start_date
         self.end_date = end_date
         self.ticker_list = ticker_list
+        ts.set_token(config.TUSHARE_TOKEN)
+        self.pro = ts.pro_api()
 
     def fetch_data(self) -> pd.DataFrame:
         """Fetches data from Yahoo API
@@ -50,6 +55,7 @@ class YahooDownloader:
         if os.path.exists(portfolio_save_path):
             standard_file = pd.read_csv(portfolio_save_path + '/' + self.ticker_list[0] + '.csv',index_col=False)
             standard_date = pd.to_datetime(standard_file['Date'], errors='coerce')
+            dfs = []
             for tic in self.ticker_list:
                 temp_df = pd.read_csv(portfolio_save_path + '/' + tic + '.csv',index_col=False)
                 temp_df["tic"] = tic
@@ -58,14 +64,17 @@ class YahooDownloader:
                 temp_df = temp_df[condition1 & condition2]
                 temp_df['Date'] = pd.to_datetime(temp_df['Date'], errors='coerce')
                 temp_df = pd.merge(standard_date, temp_df, how='left', on="Date")
-                temp_df = temp_df.fillna(method='ffill').fillna(method="bfill")
+                temp_df = temp_df.ffill().bfill()
                 temp_df.set_index('Date',inplace=True)
-                data_df = data_df.append(temp_df)
+                dfs.append(temp_df)
+            data_df = pd.concat(dfs)
         else:
+            dfs = []
             for tic in self.ticker_list:
                 temp_df = yf.download(tic, start=self.start_date, end=self.end_date)
                 temp_df["tic"] = tic
-                data_df = data_df.append(temp_df)
+                dfs.append(temp_df)
+            data_df = pd.concat(dfs)
 
         # exit()
         # reset the index, we want to use numbers as index instead of dates
@@ -87,7 +96,7 @@ class YahooDownloader:
             # use adjusted close price instead of close price
             data_df["close"] = data_df["adjcp"]
             # drop the adjusted close price column
-            data_df = data_df.drop("adjcp", 1)
+            data_df = data_df.drop("adjcp", axis=1)
         except NotImplementedError:
             print("the features are not supported currently")
         # create day of the week column (monday = 0)
@@ -115,3 +124,13 @@ class YahooDownloader:
         select_stocks_list = list(names[equal_list])
         df = df[df.tic.isin(select_stocks_list)]
         return df
+    
+if __name__ == "__main__":
+    Ticker_list = config.SSE_50_TICKER
+    df = YahooDownloader(
+            portfolio_name='SSE_50_TICKER',
+            start_date=config.START_DATE,
+            end_date=config.END_DATE,
+            ticker_list=Ticker_list,
+        ).fetch_data()
+    df.to_csv("test_tushare_data.csv", index=False)
